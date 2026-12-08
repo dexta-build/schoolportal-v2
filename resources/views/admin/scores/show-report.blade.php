@@ -1,12 +1,15 @@
 <x-layouts::app :title="__('Report Card — :name', ['name' => $report->student->name ?? 'Student'])">
     <div class="space-y-6">
+        @include('partials.report-revision-date')
         <div class="flex items-center justify-between">
             <x-admin-header
                 :title="__('Report Card Preview')"
                 :description="($report->student->name ?? 'Student') . ' — ' . ($report->session->name ?? '') . ' ' . ($report->term->name ?? '')"
             />
             <div class="flex items-center gap-2">
-                @if (!in_array($report->status, ['published']))
+                @if ($report->isPublished())
+                    <flux:button variant="primary" size="sm" :href="route('admin.corrections.create', $report)">{{ __('Correct published report') }}</flux:button>
+                @elseif (! $report->isApproved())
                     <flux:button variant="subtle" size="sm" icon="pencil-square" href="{{ route('admin.scores.reports.edit-data', $report) }}" wire:navigate>
                         {{ __('Edit Report Data') }}
                     </flux:button>
@@ -24,6 +27,22 @@
             <flux:callout variant="success" icon="check-circle">{{ session('success') }}</flux:callout>
         @endif
 
+        @if ($report->revisions->isNotEmpty())
+            <details>
+                <summary class="cursor-pointer font-medium">{{ __('Revision history') }}</summary>
+                <ul class="space-y-2 py-2">
+                    @foreach ($report->revisions as $revision)
+                        <li>
+                            {{ __('Revision :number', ['number' => $revision->revision_number]) }} &middot;
+                            {{ $revision->created_at?->format('j M Y, g:i a') }} &middot; {{ $revision->revisedByUser?->name }}
+                            @if ($revision->correction_id)
+                                <flux:link :href="route('admin.corrections.show', $revision->correction_id)">{{ __('View changes and reason') }}</flux:link>
+                            @endif
+                        </li>
+                    @endforeach
+                </ul>
+            </details>
+        @endif
         {{-- Status Bar --}}
         <div class="flex items-center gap-3 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-4 py-3">
             <span class="text-sm text-zinc-500">{{ __('Status:') }}</span>
@@ -138,6 +157,7 @@
                 </div>
             @endif
 
+            @include('partials.report-attendance')
             {{-- Grading Key --}}
             @if ($gradingItems->isNotEmpty())
                 <div class="px-6 py-3 border-t border-zinc-200 dark:border-zinc-700 bg-zinc-50/50 dark:bg-zinc-800/30">
@@ -191,9 +211,10 @@
                     <p class="mt-1 text-sm text-zinc-700 dark:text-zinc-300 italic">{{ $report->teacher_comment ?? __('No comment yet.') }}</p>
                 </div>
                 <div>
-                    <span class="text-xs font-semibold uppercase text-zinc-500">{{ __("Principal's Comment") }}</span>
+                    <span class="text-xs font-semibold uppercase text-zinc-500">{{ __(":title's Comment", ['title' => $config?->principal_title ?? __('Principal')]) }}</span>
                     <p class="mt-1 text-sm text-zinc-700 dark:text-zinc-300 italic">{{ $report->principal_comment ?? __('No comment yet.') }}</p>
                 </div>
+                @include('partials.report-extra-comment')
             </div>
 
             {{-- Principal Signature & School Stamp --}}
@@ -224,14 +245,15 @@
                     </div>
                     <div>
                         <h3 class="font-semibold text-zinc-900 dark:text-white">{{ __('Approve This Report') }}</h3>
-                        <p class="text-sm text-zinc-500">{{ __('Add a principal comment and approve this report card.') }}</p>
+                        <p class="text-sm text-zinc-500">{{ __('Add a comment from the :title and approve this report card.', ['title' => $config?->principal_title ?? __('Principal')]) }}</p>
                     </div>
                 </div>
                 <form method="POST" action="{{ route('admin.scores.reports.approve', $report) }}" class="space-y-3">
                     @csrf
                     <div>
-                        <flux:label>{{ __("Principal's Comment") }}</flux:label>
+                        <flux:label>{{ __(":title's Comment", ['title' => $config?->principal_title ?? __('Principal')]) }}</flux:label>
                         <flux:textarea name="principal_comment" rows="3" :placeholder="__('Well done! Keep up the good work.')"></flux:textarea>
+                        <flux:textarea name="extra_comment" :label="__('Extra Comment (optional)')" maxlength="1000" rows="2" />
                     </div>
                     <flux:button variant="primary" type="submit" icon="check-badge">{{ __('Approve Report') }}</flux:button>
                 </form>

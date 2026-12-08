@@ -435,12 +435,14 @@ class AdminScoreReportTest extends TestCase
         $this->actingAs($this->admin)
             ->post(route('admin.scores.reports.approve', $report), [
                 'principal_comment' => 'Well done!',
+                'extra_comment' => 'Bring your reading journal.',
             ])
             ->assertRedirect();
 
         $report->refresh();
         $this->assertEquals('approved', $report->status);
         $this->assertEquals('Well done!', $report->principal_comment);
+        $this->assertSame('Bring your reading journal.', $report->extra_comment);
     }
 
     public function test_admin_can_bulk_approve_reports(): void
@@ -452,9 +454,11 @@ class AdminScoreReportTest extends TestCase
                 'class_id' => $this->class->id,
                 'term_id' => $this->term->id,
                 'principal_comment' => 'All approved',
+                'extra_comment' => 'See the holiday reading list.',
             ])
             ->assertRedirect();
 
+        $this->assertDatabaseHas('student_term_reports', ['class_id' => $this->class->id, 'extra_comment' => 'See the holiday reading list.']);
         $this->assertEquals(0, StudentTermReport::where('status', 'pending_approval')
             ->where('class_id', $this->class->id)->count());
     }

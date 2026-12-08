@@ -229,10 +229,11 @@
                                 @endif
                                 @if ($report->principal_comment)
                                     <div class="text-sm mt-2">
-                                        <span class="text-zinc-400 text-xs font-medium">{{ __("Principal's Comment:") }}</span>
+                                        <span class="text-zinc-400 text-xs font-medium">{{ __(":title's Comment:", ['title' => $config?->principal_title ?? __('Principal')]) }}</span>
                                         <p class="text-zinc-600 dark:text-zinc-300 italic mt-0.5">{{ $report->principal_comment }}</p>
                                     </div>
                                 @endif
+                                @include('partials.report-extra-comment')
                             @endif
                         </div>
                     </div>

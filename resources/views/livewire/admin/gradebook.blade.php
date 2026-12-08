@@ -209,7 +209,7 @@
                 <flux:button size="sm" variant="primary" icon="arrow-path" type="button"
                     x-on:click="appConfirm({
                         title: {{ Js::from(__('Update report cards?')) }},
-                        message: {{ Js::from(__('Positions are recalculated for the whole class. Published report cards stay published, the previous version is kept, and students and parents are told when theirs changed.')) }},
+                        message: {{ Js::from(__('Update unpublished reports for this class. To change an issued report, open it and choose Correct published report.')) }},
                         confirmLabel: {{ Js::from(__('Update report cards')) }},
                     }).then(ok => ok && $wire.regenerateReports())">
                     {{ __('Update report cards') }}
@@ -417,7 +417,16 @@
                                             $source   = $cell['source_type'] ?? null;
                                         @endphp
                                         <td class="border-l border-zinc-100 dark:border-zinc-700/60 p-1 text-center">
-                                            @if ($isLocked)
+                                            @if (($cell['issued_report_id'] ?? null) && ($this->role === 'admin' || ! $isLocked))
+                                                @if ($this->role === 'admin')
+                                                    <a class="underline" title="{{ __('Correct published report') }}"
+                                                        href="{{ route('admin.corrections.create', ['report' => $cell['issued_report_id'], 'kind' => 'mark', 'term_id' => $this->termId, 'subject_id' => $subid, 'component_id' => $cid]) }}">
+                                                        {{ $score !== '' ? $score + 0 : __('Missing') }}
+                                                    </a>
+                                                @else
+                                                    <span title="{{ __('Published mark') }}">{{ $score !== '' ? $score + 0 : __('Missing') }}</span>
+                                                @endif
+                                            @elseif ($isLocked)
                                                 {{-- Locked: final. Click to correct (admin) or request a correction (teacher). --}}
                                                 @php
                                                     $cellTitle = $cell['last_amendment']

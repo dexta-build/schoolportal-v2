@@ -9,6 +9,7 @@ use App\Models\Assignment;
 use App\Models\Exam;
 use App\Models\Game;
 use App\Models\Notice;
+use App\Models\PublicationCorrection;
 use App\Models\Quiz;
 use App\Models\Result;
 use App\Models\ScoreAmendment;
@@ -16,6 +17,7 @@ use App\Models\StudentTermReport;
 use App\Models\TeacherAction;
 use App\Notifications\SubmissionReviewed;
 use App\Services\NotificationService;
+use App\Services\PublicationCorrectionService;
 use App\Services\ScoreCorrectionService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -115,8 +117,21 @@ class ApprovalController extends Controller
         return view('admin.approvals.index', compact('actions', 'pendingCount', 'status', 'notices', 'results', 'assignments', 'exams', 'reportCards', 'scoreAmendments'));
     }
 
+    private function publicationPreview(TeacherAction $action): ?PublicationCorrection
+    {
+        if ($action->entity_type !== 'score_amendment') {
+            return null;
+        }
+        $amendment = ScoreAmendment::find($action->entity_id);
+
+        return $amendment ? app(PublicationCorrectionService::class)->previewAmendment($amendment, auth()->user()) : null;
+    }
+
     public function approve(TeacherAction $action): RedirectResponse
     {
+        if ($revision = $this->publicationPreview($action)) {
+            return redirect()->route('admin.corrections.show', $revision);
+        }
         $action->update([
             'status' => 'approved',
             'reviewed_by' => auth()->id(),
@@ -193,7 +208,13 @@ class ApprovalController extends Controller
         $notificationService = app(NotificationService::class);
         $count = 0;
 
+        $previews = 0;
         foreach ($actions as $action) {
+            if ($this->publicationPreview($action)) {
+                $previews++;
+
+                continue;
+            }
             $action->update([
                 'status' => 'approved',
                 'reviewed_by' => auth()->id(),
@@ -245,6 +266,10 @@ class ApprovalController extends Controller
             }
 
             $count++;
+        }
+
+        if ($previews) {
+            return redirect()->route('admin.corrections.index')->with('success', __('Review the proposed changes to published reports.'));
         }
 
         return redirect()->route('admin.approvals.index')
@@ -369,7 +394,7 @@ class ApprovalController extends Controller
                     $updateData['approved_at'] = now();
                 }
 
-                $model->update($updateData);
+                StudentTermReport::whereKey($model->id)->where('status', 'pending_approval')->update($updateData);
 
                 return;
             }

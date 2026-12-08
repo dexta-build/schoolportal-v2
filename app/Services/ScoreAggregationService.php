@@ -17,6 +17,7 @@ use App\Models\StudentSubjectScore;
 use App\Models\StudentTermReport;
 use App\Models\StudentTermReportRevision;
 use App\Models\Term;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class ScoreAggregationService
@@ -38,6 +39,14 @@ class ScoreAggregationService
             return;
         }
 
+        DB::transaction(function () use ($attempt, $exam) {
+            SchoolClass::withoutGlobalScopes()->whereKey($exam->class_id)->lockForUpdate()->firstOrFail();
+            $this->recordExamScore($attempt, $exam);
+        }, 3);
+    }
+
+    private function recordExamScore(ExamAttempt $attempt, Exam $exam): void
+    {
         $term = Term::withoutGlobalScopes()
             ->with(['session' => fn ($query) => $query->withoutGlobalScopes()])
             ->find($exam->term_id);
@@ -69,7 +78,21 @@ class ScoreAggregationService
             ->first();
 
         // Locked scores are final — a late or re-graded CBT result waits for an admin to approve it
-        if ($existing?->is_locked) {
+        $published = StudentSubjectScore::issuedReportFor($exam->school_id, $attempt->student_id, $term->session_id, $term->id, $component);
+        if ($published && ! $existing) {
+            ScoreAmendment::withoutGlobalScopes()->updateOrCreate([
+                'school_id' => $exam->school_id, 'class_id' => $exam->class_id,
+                'student_id' => $attempt->student_id, 'term_id' => $term->id,
+                'subject_id' => $exam->subject_id, 'score_component_id' => $component->id,
+                'source' => ScoreAmendment::SOURCE_CBT, 'status' => ScoreAmendment::STATUS_PENDING,
+            ], [
+                'old_score' => null, 'new_score' => $normalizedScore, 'source_attempt_id' => $attempt->id,
+                'reason' => __('CBT mark received after report publication.'),
+            ]);
+
+            return;
+        }
+        if ($existing?->is_locked || $published) {
             app(ScoreCorrectionService::class)->recordCbtChange($existing, $normalizedScore, $attempt);
 
             return;
@@ -523,17 +546,24 @@ class ScoreAggregationService
     /**
      * Create a report, or refresh an existing one without losing its workflow state.
      *
-     * Regenerating never moves a report back to draft — an approved or published report
-     * stays approved/published, with teacher comments and ratings untouched. When its
-     * content actually changes (e.g. after a score correction) the previous version is kept
-     * as a revision, and students/parents are told if it was already published.
+     * Regeneration preserves workflow state and records changes to approved cards.
+     * Only the publication correction workflow can revise an issued card.
      *
      * @param  array<string, mixed>  $keys
      * @param  array<string, mixed>  $values
      */
     private function saveReport(array $keys, array $values): StudentTermReport
     {
-        $existing = StudentTermReport::withoutGlobalScopes()->where($keys)->first();
+        return DB::transaction(function () use ($keys, $values) {
+            SchoolClass::withoutGlobalScopes()->whereKey($values['class_id'])->lockForUpdate()->firstOrFail();
+
+            return $this->persistUnpublishedReport($keys, $values);
+        }, 3);
+    }
+
+    private function persistUnpublishedReport(array $keys, array $values): StudentTermReport
+    {
+        $existing = StudentTermReport::withoutGlobalScopes()->where($keys)->lockForUpdate()->first();
 
         if (! $existing) {
             return StudentTermReport::withoutGlobalScopes()->create($keys + $values + [
@@ -542,10 +572,13 @@ class ScoreAggregationService
             ]);
         }
 
-        $changed = $this->reportContentChanged($existing, $values);
-        $published = $existing->isPublished();
+        // Ordinary generation cannot replace an issued version, even from the gradebook.
+        if ($existing->isPublished()) {
+            return $existing;
+        }
 
-        if ($changed && ($published || $existing->isApproved())) {
+        $changed = $this->reportContentChanged($existing, $values);
+        if ($changed && $existing->isApproved()) {
             StudentTermReportRevision::withoutGlobalScopes()->create([
                 'school_id' => $existing->school_id,
                 'student_term_report_id' => $existing->id,
@@ -563,21 +596,13 @@ class ScoreAggregationService
             $values['revision_count'] = $existing->revision_count + 1;
             $values['revised_at'] = now();
 
-            // Published reports keep a frozen grade snapshot — re-freeze it for the corrected content
+            // Finalized reports keep a frozen grade snapshot — re-freeze it for the corrected content
             if ($existing->isFinalized()) {
                 $values['finalized_at'] = now();
             }
         }
 
         $existing->update($values + ['needs_regeneration' => false]);
-
-        if ($changed && $published) {
-            try {
-                app(NotificationService::class)->notifyReportCardRevised($existing);
-            } catch (\Throwable $e) {
-                report($e);
-            }
-        }
 
         return $existing;
     }
@@ -731,6 +756,7 @@ class ScoreAggregationService
                 'school_id' => $schoolId,
                 'class_id' => $classId,
                 'subject_scores_snapshot' => $sessionSnapshot,
+                'session_calculation_snapshot' => ['method' => $method, 'midterm_weight' => $midtermWeight, 'fullterm_weight' => $fulltermWeight],
                 'total_weighted_score' => $totalScore,
                 'average_weighted_score' => $average,
                 'grading_scale_id' => $gradeSnapshot['grading_scale_id'],
@@ -779,10 +805,12 @@ class ScoreAggregationService
                 $rank--;
                 $skipCount++;
             }
-            $reports[$studentId]->update([
-                'position' => $rank,
-                'out_of' => $totalStudents,
-            ]);
+            if (! $reports[$studentId]->isPublished()) {
+                StudentTermReport::withoutGlobalScopes()->whereKey($reports[$studentId]->id)->where('status', '!=', 'published')->update([
+                    'position' => $rank,
+                    'out_of' => $totalStudents,
+                ]);
+            }
             $lastAvg = $avg;
         }
 
@@ -795,7 +823,7 @@ class ScoreAggregationService
     /**
      * Compute session score from term scores based on the configured method.
      */
-    private function computeSessionScore(array $scores, string $method, float $midtermWeight = 0, float $fulltermWeight = 0): float
+    public function computeSessionScore(array $scores, string $method, float $midtermWeight = 0, float $fulltermWeight = 0): float
     {
         if (empty($scores)) {
             return 0.0;
@@ -929,8 +957,9 @@ class ScoreAggregationService
             }
             unset($entry);
 
-            if ($updated) {
-                $report->update(['subject_scores_snapshot' => $snapshot]);
+            if ($updated && ! $report->isPublished()) {
+                StudentTermReport::withoutGlobalScopes()->whereKey($report->id)->where('status', '!=', 'published')
+                    ->update(['subject_scores_snapshot' => json_encode($snapshot, JSON_THROW_ON_ERROR)]);
             }
         }
     }
@@ -1035,6 +1064,12 @@ class ScoreAggregationService
             ->get()
             ->groupBy('student_subject_score_id');
 
+        $issued = StudentTermReport::withoutGlobalScopes()->where('class_id', $classId)->where('school_id', $schoolId)
+            ->where('session_id', $term->session_id)->where('status', 'published')
+            ->where(fn ($q) => $q->where('term_id', $termId)->orWhere('report_type', 'session'))
+            ->orderByRaw("case report_type when 'full_term' then 0 when 'midterm' then 1 else 2 end")
+            ->get(['id', 'student_id', 'report_type', 'subject_scores_snapshot'])->groupBy('student_id');
+
         $grid = [];
         foreach ($students as $profile) {
             $studentRow = [
@@ -1062,6 +1097,7 @@ class ScoreAggregationService
                         'component_id' => $comp->id,
                         'component_name' => $comp->short_name,
                         'score_id' => $score?->id,
+                        'issued_report_id' => $issued->get($profile->user_id)?->first(fn ($card) => $card->coversComponent($comp))?->id,
                         'score' => $score?->score,
                         'max_score' => $comp->max_score,
                         'is_locked' => $score?->is_locked ?? false,

@@ -43,6 +43,7 @@ use App\Notifications\SubmissionRejectedNotification;
 use App\Notifications\SubmissionReviewed;
 use App\Notifications\WelcomeNewUser;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Livewire\Livewire;
 use Tests\Concerns\WithSchoolContext;
 use Tests\TestCase;
@@ -302,8 +303,11 @@ class NotificationLinksTest extends TestCase
      */
     private function assertLinksOpenFor(User $user, array $notifications): void
     {
+        config(['queue.default' => 'database']);
         foreach ($notifications as $notification) {
-            $data = $notification->toArray($user);
+            $notification->id = (string) Str::uuid();
+            $user->notify($notification);
+            $data = $user->unreadNotifications()->findOrFail($notification->id)->data;
             $this->assertNotEmpty($data['message'] ?? null, $notification::class.' has no message');
 
             $path = PortalUrl::local($data['action_url'] ?? null);

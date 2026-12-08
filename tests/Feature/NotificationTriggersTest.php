@@ -4,14 +4,18 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Livewire\NotificationBell;
 use App\Models\AcademicSession;
 use App\Models\Term;
 use App\Notifications\AcademicPeriodChangedNotification;
+use App\Notifications\CreditPurchaseNotification;
 use App\Notifications\DeadlineReminderNotification;
 use App\Notifications\LowCreditsWarningNotification;
 use App\Services\AiCreditService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
+use Livewire\Livewire;
 use Tests\Concerns\WithSchoolContext;
 use Tests\TestCase;
 
@@ -103,13 +107,38 @@ class NotificationTriggersTest extends TestCase
 
     public function test_database_notifications_are_stored_immediately_for_bell(): void
     {
+        config(['queue.default' => 'database']);
+        $bell = Livewire::actingAs($this->admin)->test(NotificationBell::class)->assertSet('unreadCount', 0);
         $this->admin->notify(new LowCreditsWarningNotification(2));
 
+        $bell->call('toggleDropdown')->assertSet('unreadCount', 1)
+            ->call('markAllAsRead')->assertSet('unreadCount', 0);
+        $this->assertDatabaseCount('jobs', 0);
+        $this->assertSame(0, $this->admin->unreadNotifications()->count());
+    }
+
+    public function test_credit_purchase_creates_a_bell_entry_and_queues_only_the_email(): void
+    {
+        config(['queue.default' => 'database']);
+        $this->admin->notify(new CreditPurchaseNotification('Test School', 5, '100', $this->school->id));
+
+        $this->assertDatabaseCount('jobs', 1);
         $this->assertSame(1, $this->admin->fresh()->unreadNotifications()->count());
-        $this->assertDatabaseHas('notifications', [
-            'notifiable_type' => $this->admin->getMorphClass(),
-            'notifiable_id' => $this->admin->id,
-        ]);
+        $payload = json_decode(DB::table('jobs')->sole()->payload, true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame(['mail'], unserialize($payload['data']['command'])->channels);
+    }
+
+    public function test_rolled_back_action_leaves_no_bell_entry(): void
+    {
+        config(['queue.default' => 'database']);
+        DB::beginTransaction();
+        try {
+            $this->admin->notify(new LowCreditsWarningNotification(2));
+            $this->assertSame(1, $this->admin->unreadNotifications()->count());
+        } finally {
+            DB::rollBack();
+        }
+        $this->assertSame(0, $this->admin->unreadNotifications()->count());
     }
 
     public function test_low_credits_notification_not_sent_when_balance_above_threshold(): void

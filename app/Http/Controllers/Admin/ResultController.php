@@ -5,13 +5,13 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
-use App\Models\AuditLog;
 use App\Models\Result;
 use App\Models\SchoolClass;
 use App\Models\StudentProfile;
 use App\Models\Term;
 use App\Services\FileUploadService;
 use App\Services\NotificationService;
+use App\Services\PublicationCorrectionService;
 use App\Services\RecentlyDeletedService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -92,7 +92,7 @@ class ResultController extends Controller
 
         if ($alreadyExists) {
             return redirect()->back()->withInput()
-                ->with('error', __('A result already exists for this student in the selected term. Please delete the existing result first, then re-upload.'));
+                ->with('error', __('A result already exists for this student in the selected term. Open the existing result and choose Replace Result.'));
         }
 
         try {
@@ -185,41 +185,10 @@ class ResultController extends Controller
                 ->with('error', __('File upload failed. Please try again.'));
         }
 
-        $oldPublicId = $result->file_public_id;
-
         try {
-            DB::transaction(function () use ($result, $upload, $request, $school) {
-                $oldValues = [
-                    'file_url' => $result->file_url,
-                    'file_public_id' => $result->file_public_id,
-                    'notes' => $result->notes,
-                ];
-
-                $result->update([
-                    'file_url' => $upload['url'],
-                    'file_public_id' => $upload['public_id'],
-                    'notes' => $request->input('replacement_reason'),
-                    'approved_by' => auth()->id(),
-                    'approved_at' => now(),
-                    'status' => 'approved',
-                ]);
-
-                AuditLog::create([
-                    'school_id' => $school->id,
-                    'user_id' => auth()->id(),
-                    'action' => 'result.replaced',
-                    'entity_type' => 'result',
-                    'entity_id' => $result->id,
-                    'old_values' => json_encode($oldValues),
-                    'new_values' => json_encode([
-                        'file_url' => $upload['url'],
-                        'file_public_id' => $upload['public_id'],
-                        'replacement_reason' => $request->input('replacement_reason'),
-                    ]),
-                    'ip_address' => $request->ip(),
-                    'user_agent' => $request->userAgent(),
-                ]);
-            });
+            $correction = app(PublicationCorrectionService::class)->previewFile(
+                $result, $upload, $request->input('replacement_reason'), $request->user()
+            );
         } catch (\Throwable $e) {
             // DB failed — orphan-cleanup the newly uploaded file.
             try {
@@ -239,25 +208,12 @@ class ResultController extends Controller
                 ->with('error', __('Failed to save the replacement. The uploaded file has been removed. Please try again.'));
         }
 
-        // DB succeeded — now safe to remove the old file from Cloudinary.
-        if ($oldPublicId) {
-            try {
-                app(FileUploadService::class)->deleteRaw($oldPublicId);
-            } catch (\Throwable $e) {
-                Log::warning('Could not delete old result file from Cloudinary after replacement', [
-                    'public_id' => $oldPublicId,
-                    'error' => $e->getMessage(),
-                ]);
-            }
-        }
-
-        return redirect()->route('admin.results.show', $result)
-            ->with('success', __('Result replaced successfully.'));
+        return redirect()->route('admin.corrections.show', $correction);
     }
 
     public function show(Result $result): View
     {
-        $result->load(['student', 'class', 'session', 'term', 'uploader', 'approver']);
+        $result->load(['student', 'class', 'session', 'term', 'uploader', 'approver', 'latestRevision', 'corrections']);
 
         return view('admin.results.show', compact('result'));
     }

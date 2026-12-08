@@ -1,5 +1,15 @@
 <x-layouts::app :title="__('Result Details')">
     <div class="space-y-6">
+        @if ($result->corrections->isNotEmpty())
+            <details><summary class="cursor-pointer">{{ __('Revision history') }}</summary>
+                @foreach ($result->corrections as $item)
+                    <p><flux:link :href="route('admin.corrections.show', $item)">{{ $item->created_at->format('j M Y, g:i a') }} &middot; {{ ucfirst($item->status) }} &middot; {{ $item->reason }}</flux:link></p>
+                @endforeach
+            </details>
+        @endif
+        @if ($revision = $result->latestRevision)
+            <p>{{ __('Revised on :date', ['date' => $revision->updated_at->format('j M Y, g:i a')]) }}</p>
+        @endif
         <x-admin-header :title="__('Result Details')">
             <flux:button variant="subtle" size="sm" href="{{ route('admin.results.index') }}" wire:navigate icon="arrow-left">
                 {{ __('Back to Result Sheets') }}

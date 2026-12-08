@@ -285,7 +285,7 @@ class GradingController extends Controller
             'show_grade_summary' => ['boolean'],
             'require_class_teacher_comment' => ['boolean'],
             'require_principal_comment' => ['boolean'],
-            'principal_title' => ['nullable', 'string', 'max:50'],
+            'principal_title' => ['nullable', 'string', 'max:255'],
             'principal_signature' => ['nullable', 'image', 'mimes:png,jpg,jpeg,webp', 'max:2048'],
             'school_stamp' => ['nullable', 'image', 'mimes:png,jpg,jpeg,webp', 'max:2048'],
             'remove_signature' => ['boolean'],
@@ -381,6 +381,10 @@ class GradingController extends Controller
             if (! array_key_exists($toggle, $validated)) {
                 $validated[$toggle] = false;
             }
+        }
+
+        if (array_key_exists('principal_title', $validated)) {
+            $validated['principal_title'] ??= 'Principal';
         }
 
         $config->update($validated);

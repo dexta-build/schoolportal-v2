@@ -6,6 +6,7 @@ namespace Tests\Feature;
 
 use App\Models\AcademicSession;
 use App\Models\ParentStudent;
+use App\Models\ReportCardConfig;
 use App\Models\School;
 use App\Models\SchoolClass;
 use App\Models\SchoolLevel;
@@ -92,6 +93,18 @@ class StudentParentReportViewTest extends TestCase
 
         $response->assertOk();
         $response->assertSee('Full Term Report');
+    }
+
+    public function test_student_report_uses_school_title_for_comment_heading(): void
+    {
+        ReportCardConfig::updateOrCreate(['school_id' => $this->school->id], ['principal_title' => 'Head Teacher']);
+        $report = $this->createReport();
+
+        $this->actingAs($this->student)
+            ->get(route('student.report-cards.show', $report))
+            ->assertOk()
+            ->assertSee("Head Teacher's Comment")
+            ->assertDontSee("Principal's Comment");
     }
 
     public function test_student_sees_published_midterm_report(): void

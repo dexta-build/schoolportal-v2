@@ -83,12 +83,12 @@
                 </div>
 
                 <flux:callout variant="warning" icon="exclamation-triangle" class="text-sm">
-                    {{ __('The current PDF will be permanently deleted and replaced. This action is logged.') }}
+                    {{ __('Review both PDFs before publishing. The previous PDF stays in the revision history.') }}
                 </flux:callout>
 
                 <div class="flex items-center gap-3">
                     <flux:button type="submit" variant="danger">
-                        {{ __('Replace Result') }}
+                        {{ __('Preview replacement') }}
                     </flux:button>
                     <flux:button variant="subtle" href="{{ route('admin.results.show', $result) }}" wire:navigate>
                         {{ __('Cancel') }}

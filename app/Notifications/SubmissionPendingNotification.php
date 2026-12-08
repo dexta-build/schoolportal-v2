@@ -27,6 +27,7 @@ class SubmissionPendingNotification extends DatabaseNotification
             'game' => __('educational game'),
             'report_card' => __('report card'),
             'score_amendment' => __('score correction'),
+            'publication_correction' => __('published result correction'),
             default => $this->entityType,
         };
 
@@ -38,6 +39,10 @@ class SubmissionPendingNotification extends DatabaseNotification
 
     protected function actionUrl(): string
     {
+        if ($this->entityType === 'publication_correction') {
+            return route('admin.corrections.show', $this->entityId);
+        }
+
         return url('/portal/admin/approvals');
     }
 

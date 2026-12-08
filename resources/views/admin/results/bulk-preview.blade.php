@@ -40,6 +40,7 @@
             </flux:callout>
         @endif
 
+        @php($newCount = collect($matches)->where('already_exists', false)->count())
         {{-- Matched Results --}}
         @if (count($matches) > 0)
             <form method="POST" action="{{ route('admin.results.bulk.store') }}" x-data="{ confirmOpen: false, uploading: false }" data-no-loading>
@@ -63,21 +64,23 @@
                                 <flux:table.cell class="text-zinc-500">{{ $match['username'] }}</flux:table.cell>
                                 <flux:table.cell>
                                     @if ($match['already_exists'])
-                                        <flux:badge color="yellow" size="sm">{{ __('Will Replace') }}</flux:badge>
+                                        <flux:badge color="yellow" size="sm">{{ __('Already uploaded') }}</flux:badge>
                                     @else
                                         <flux:badge color="green" size="sm">{{ __('New') }}</flux:badge>
                                     @endif
                                 </flux:table.cell>
                             </flux:table.row>
+                            @unless ($match['already_exists'])
                             <input type="hidden" name="imports[{{ $i }}][student_id]" value="{{ $match['student_id'] }}">
                             <input type="hidden" name="imports[{{ $i }}][temp_path]" value="{{ $match['temp_path'] }}">
+                            @endunless
                         @endforeach
                     </flux:table.rows>
                 </flux:table>
 
                 <div class="mt-4 flex gap-3">
-                    <flux:button variant="primary" type="button" x-on:click="confirmOpen = true">
-                        {{ __('Upload :count Results', ['count' => count($matches)]) }}
+                    <flux:button variant="primary" type="button" :disabled="$newCount === 0" x-on:click="confirmOpen = true">
+                        {{ __('Upload :count Results', ['count' => $newCount]) }}
                     </flux:button>
                     <flux:button variant="ghost" href="{{ route('admin.results.bulk') }}" wire:navigate>{{ __('Cancel') }}</flux:button>
                 </div>
@@ -91,7 +94,7 @@
                         </div>
                         <div class="text-center">
                             <h3 class="text-lg font-semibold text-zinc-900 dark:text-white">{{ __('Upload Results') }}</h3>
-                            <p class="mt-2 text-sm text-zinc-500 dark:text-zinc-400">{{ __('This will upload :count results. Existing results will be replaced.', ['count' => count($matches)]) }}</p>
+                            <p class="mt-2 text-sm text-zinc-500 dark:text-zinc-400">{{ __('This will upload :count results. Existing results are skipped. Use Replace Result to revise an issued PDF.', ['count' => $newCount]) }}</p>
                         </div>
                         <div class="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-center">
                             <flux:button variant="ghost" x-on:click="confirmOpen = false" x-bind:disabled="uploading">{{ __('Cancel') }}</flux:button>

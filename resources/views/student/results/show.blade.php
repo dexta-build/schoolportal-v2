@@ -1,5 +1,8 @@
 <x-layouts::app :title="__('View Result')">
     <div class="space-y-6">
+        @if ($revision = $result->latestRevision)
+            <p>{{ __('Revised on :date', ['date' => $revision->updated_at->format('j M Y, g:i a')]) }}</p>
+        @endif
         <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div>
                 <div class="flex items-center gap-2 mb-1">

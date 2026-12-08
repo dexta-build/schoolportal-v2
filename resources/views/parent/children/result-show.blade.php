@@ -1,5 +1,8 @@
 <x-layouts::app :title="__(':name — :term Result', ['name' => $child->name, 'term' => $result->term?->name])">
     <div class="space-y-6">
+        @if ($revision = $result->latestRevision)
+            <p>{{ __('Revised on :date', ['date' => $revision->updated_at->format('j M Y, g:i a')]) }}</p>
+        @endif
         {{-- Breadcrumb --}}
         <div class="flex items-center gap-2 flex-wrap">
             <flux:link href="{{ route('parent.dashboard') }}" wire:navigate class="text-sm text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-300">
