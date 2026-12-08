@@ -239,7 +239,7 @@ class ScoreCorrectionService
             ->where('class_id', $classId)
             ->where(fn ($q) => $q->where('term_id', $termId)
                 ->orWhere(fn ($session) => $session->where('report_type', 'session')->where('session_id', $sessionId)))
-            ->where('needs_regeneration', false)
+            ->where('status', '!=', 'published')->where('needs_regeneration', false)
             ->update(['needs_regeneration' => true]);
     }
 
@@ -288,7 +288,7 @@ class ScoreCorrectionService
      * Keep the approvals queue in step when a teacher's request is decided from the gradebook.
      * When decided from the approvals page the action is already closed, so nothing happens here.
      */
-    private function resolveTeacherAction(ScoreAmendment $amendment, string $status, User $admin, ?string $reason = null): void
+    public function resolveTeacherAction(ScoreAmendment $amendment, string $status, User $admin, ?string $reason = null): void
     {
         $action = TeacherAction::withoutGlobalScopes()
             ->with('teacher')
@@ -312,16 +312,18 @@ class ScoreCorrectionService
             return;
         }
 
-        try {
-            $notifications = app(NotificationService::class);
-            $title = $notifications->resolveEntityTitle('score_amendment', $amendment->id);
+        DB::afterCommit(function () use ($action, $amendment, $status, $reason) {
+            try {
+                $notifications = app(NotificationService::class);
+                $title = $notifications->resolveEntityTitle('score_amendment', $amendment->id);
 
-            $status === 'approved'
-                ? $notifications->notifySubmissionApproved($action->teacher, 'score_amendment', $title)
-                : $notifications->notifySubmissionRejected($action->teacher, 'score_amendment', $title, $reason);
-        } catch (Throwable $e) {
-            Log::warning('Score correction review notification failed — decision was saved', ['amendment_id' => $amendment->id, 'error' => $e->getMessage()]);
-        }
+                $status === 'approved'
+                    ? $notifications->notifySubmissionApproved($action->teacher, 'score_amendment', $title)
+                    : $notifications->notifySubmissionRejected($action->teacher, 'score_amendment', $title, $reason);
+            } catch (Throwable $e) {
+                Log::warning('Score correction review notification failed — decision was saved', ['amendment_id' => $amendment->id, 'error' => $e->getMessage()]);
+            }
+        });
     }
 
     private function ensureLocked(StudentSubjectScore $score): void

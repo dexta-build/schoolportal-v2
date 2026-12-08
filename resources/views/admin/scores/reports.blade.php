@@ -303,7 +303,9 @@
                                             @endif
                                             <x-row-actions :label="__('Actions for :name\'s report card', ['name' => $report->student->name ?? __('student')])">
                                                 <flux:menu.item icon="eye" href="{{ route('admin.scores.reports.show', $report) }}" wire:navigate>{{ __('View report card') }}</flux:menu.item>
-                                                @if (!in_array($report->status, ['published']))
+                                                @if ($report->isPublished())
+                                                    <flux:menu.item icon="pencil-square" :href="route('admin.corrections.create', $report)">{{ __('Correct published report') }}</flux:menu.item>
+                                                @elseif (! $report->isApproved())
                                                     <flux:menu.item icon="pencil-square" href="{{ route('admin.scores.reports.edit-data', $report) }}" wire:navigate>{{ __('Edit comments & attendance') }}</flux:menu.item>
                                                 @endif
                                                 <flux:menu.item icon="arrow-down-tray" href="{{ route('admin.scores.reports.download', $report) }}">{{ __('Download PDF') }}</flux:menu.item>
@@ -318,7 +320,7 @@
 
                 {{-- Approve Modal --}}
                 <div x-data="{ open: false, reportId: null, studentName: '' }"
-                     x-on:open-approve-modal.window="open = true; reportId = $event.detail.reportId; studentName = $event.detail.studentName"
+                     x-on:open-approve-modal.window="$refs.approvalForm.reset(); open = true; reportId = $event.detail.reportId; studentName = $event.detail.studentName"
                      x-show="open" x-transition x-cloak
                      class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
                     <div class="w-full max-w-md rounded-xl bg-white dark:bg-zinc-800 shadow-2xl p-6 space-y-4" @click.away="open = false">
@@ -332,11 +334,12 @@
                             </div>
                         </div>
 
-                        <form method="POST" :action="'/admin/scores/reports/' + reportId + '/approve'" class="space-y-4">
+                        <form x-ref="approvalForm" method="POST" :action="@js(route('admin.scores.reports.approve', '__report__')).replace('__report__', reportId)" class="space-y-4">
                             @csrf
                             <div>
-                                <flux:label>{{ __("Principal's Comment") }}</flux:label>
-                                <flux:textarea name="principal_comment" rows="3" :placeholder="__('Add a comment from the principal (optional)')"></flux:textarea>
+                                <flux:label>{{ __(":title's Comment", ['title' => $config?->principal_title ?? __('Principal')]) }}</flux:label>
+                                <flux:textarea name="principal_comment" rows="3" :placeholder="__('Add a comment from the :title (optional)', ['title' => $config?->principal_title ?? __('Principal')])"></flux:textarea>
+                                <flux:textarea name="extra_comment" :label="__('Extra Comment (optional)')" maxlength="1000" rows="2" />
                             </div>
                             <div class="flex justify-end gap-2">
                                 <flux:button variant="subtle" @click="open = false">{{ __('Cancel') }}</flux:button>
@@ -491,6 +494,7 @@
         <div>
             <flux:heading size="lg">{{ __('Approve All Pending Reports?') }}</flux:heading>
             <flux:text class="mt-1">{{ __('This will approve all reports that are currently pending approval for this class and term.') }}</flux:text>
+            <flux:textarea form="bulk-approve-form" name="extra_comment" :label="__('Extra Comment for all selected reports (optional)')" maxlength="1000" rows="2" />
         </div>
         <div class="flex justify-end gap-2">
             <flux:modal.close>

@@ -12,6 +12,8 @@ class NewResultNotification extends DatabaseNotification
         private readonly string $termName,
         private readonly int $resultId,
         private readonly string $recipientRole = 'student',
+        private readonly bool $revised = false,
+        private readonly ?int $studentId = null,
     ) {}
 
     protected function icon(): string
@@ -21,6 +23,11 @@ class NewResultNotification extends DatabaseNotification
 
     protected function message(): string
     {
+        if ($this->revised ?? false) {
+            return __($this->recipientRole === 'parent' ? ":student's result for :term, :session has been revised." : 'Your result for :term, :session has been revised.', [
+                'student' => $this->studentName, 'term' => $this->termName, 'session' => $this->sessionName,
+            ]);
+        }
         if ($this->recipientRole === 'parent') {
             return __(':student\'s result for :term, :session has been uploaded.', [
                 'student' => $this->studentName,
@@ -38,7 +45,7 @@ class NewResultNotification extends DatabaseNotification
     protected function actionUrl(): string
     {
         if ($this->recipientRole === 'parent') {
-            return url('/portal/parent/results');
+            return isset($this->studentId) ? route('parent.children.results.show', [$this->studentId, $this->resultId]) : url('/portal/parent/results');
         }
 
         return url("/portal/student/results/{$this->resultId}");

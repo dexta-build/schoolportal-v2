@@ -15,6 +15,7 @@ class ReportCardRevisedNotification extends DatabaseNotification
         private readonly string $termName,
         private readonly int $reportId,
         private readonly string $recipientRole = 'student',
+        private readonly ?int $studentId = null,
     ) {}
 
     protected function icon(): string
@@ -41,10 +42,10 @@ class ReportCardRevisedNotification extends DatabaseNotification
     protected function actionUrl(): string
     {
         if ($this->recipientRole === 'parent') {
-            return url('/portal/parent/report-cards');
+            return isset($this->studentId) ? route('parent.children.report-cards.show', [$this->studentId, $this->reportId]) : route('parent.report-cards.index');
         }
 
-        return url('/portal/student/report-cards');
+        return isset($this->studentId) ? route('student.report-cards.show', $this->reportId) : route('student.report-cards.index');
     }
 
     protected function typeLabel(): string

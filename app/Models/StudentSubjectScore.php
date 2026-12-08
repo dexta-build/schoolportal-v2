@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Attributes\ObservedBy;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Validation\ValidationException;
 
 // Every create/update/delete of a score is written to the audit log (old → new, who, when)
 #[ObservedBy(AuditObserver::class)]
@@ -56,6 +57,31 @@ class StudentSubjectScore extends Model
             'is_locked' => 'boolean',
             'locked_at' => 'datetime',
         ];
+    }
+
+    public static function issuedReportFor(int $schoolId, int $studentId, int $sessionId, int $termId, ScoreComponent $component): ?StudentTermReport
+    {
+        return StudentTermReport::withoutGlobalScopes()->where('school_id', $schoolId)
+            ->where('student_id', $studentId)->where('session_id', $sessionId)->where('status', 'published')
+            ->where(fn ($q) => $q->where('term_id', $termId)->orWhere('report_type', 'session'))
+            ->orderByRaw("case report_type when 'full_term' then 0 when 'midterm' then 1 else 2 end")
+            ->sharedLock()->get()->first(fn ($report) => $report->coversComponent($component));
+    }
+
+    protected static function booted(): void
+    {
+        static::saving(function (self $score) {
+            if (! $score->isDirty(['score', 'max_score'])) {
+                return;
+            }
+            SchoolClass::withoutGlobalScopes()->whereKey($score->class_id)->lockForUpdate()->first();
+            $component = ScoreComponent::withoutGlobalScopes()->findOrFail($score->score_component_id);
+            if (self::issuedReportFor($score->school_id ?? $component->school_id, $score->student_id, $score->session_id, $score->term_id, $component)) {
+                throw ValidationException::withMessages([
+                    'score' => __('Open the published report and choose Correct published report to change this mark.'),
+                ]);
+            }
+        });
     }
 
     public function lockedByUser(): BelongsTo

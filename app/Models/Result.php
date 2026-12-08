@@ -11,6 +11,9 @@ use App\Traits\UndoableDeletes;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Facades\DB;
 
 class Result extends Model
 {
@@ -63,6 +66,35 @@ class Result extends Model
     public function class(): BelongsTo
     {
         return $this->belongsTo(SchoolClass::class, 'class_id');
+    }
+
+    public function corrections(): HasMany
+    {
+        return $this->hasMany(PublicationCorrection::class)->latest('id');
+    }
+
+    protected static function booted(): void
+    {
+        // Permanent deletion also releases the PDFs kept for this result's revision history.
+        static::forceDeleting(function (self $result) {
+            $files = $result->corrections()->pluck('proposal')->flatMap(fn ($p) => [
+                $p['previous']['public_id'] ?? null, $p['replacement']['public_id'] ?? null,
+            ])->filter()->unique()->reject(fn ($id) => $id === $result->file_public_id)->values();
+            DB::afterCommit(function () use ($files) {
+                foreach ($files as $id) {
+                    try {
+                        app(FileUploadService::class)->deleteAnyType($id);
+                    } catch (\Throwable $e) {
+                        report($e);
+                    }
+                }
+            });
+        });
+    }
+
+    public function latestRevision(): HasOne
+    {
+        return $this->hasOne(PublicationCorrection::class)->ofMany(['id' => 'max'], fn ($q) => $q->where('status', 'published'));
     }
 
     public function uploader(): BelongsTo

@@ -9,6 +9,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class StudentTermReport extends Model
 {
@@ -24,6 +26,7 @@ class StudentTermReport extends Model
         'subject_scores_snapshot',
         'grading_scale_id',
         'grading_scale_snapshot',
+        'session_calculation_snapshot',
         'total_weighted_score',
         'average_weighted_score',
         'overall_grade',
@@ -39,6 +42,7 @@ class StudentTermReport extends Model
         'teacher_comment',
         'teacher_id',
         'principal_comment',
+        'extra_comment',
         'signature_url',
         'signature_public_id',
         'status',
@@ -64,6 +68,7 @@ class StudentTermReport extends Model
             'approved_by' => 'integer',
             'subject_scores_snapshot' => 'array',
             'grading_scale_snapshot' => 'array',
+            'session_calculation_snapshot' => 'array',
             'report_type' => 'string',
             'grading_scale_id' => 'integer',
             'total_weighted_score' => 'decimal:2',
@@ -83,6 +88,20 @@ class StudentTermReport extends Model
             'revision_count' => 'integer',
             'revised_at' => 'datetime',
         ];
+    }
+
+    /** Recheck under the row lock: an admin can publish while a score-entry form is open. */
+    public function updateInWorkflow(array $attributes, array $allowedStatuses): void
+    {
+        DB::transaction(function () use ($attributes, $allowedStatuses) {
+            $current = self::whereKey($this->id)->lockForUpdate()->firstOrFail();
+            if (! in_array($current->status, $allowedStatuses, true)) {
+                throw ValidationException::withMessages([
+                    'report' => __('The report status has changed. Reopen it before making changes.'),
+                ]);
+            }
+            $current->update($attributes);
+        });
     }
 
     public function revisions(): HasMany
@@ -185,6 +204,23 @@ class StudentTermReport extends Model
     }
 
     // ── Report type checks ──
+
+    public function coversComponent(ScoreComponent $component): bool
+    {
+        if (! $this->isMidterm() || $component->include_in_midterm) {
+            return true;
+        }
+        // Components may have been reconfigured since the mid-term card was issued.
+        foreach ($this->subject_scores_snapshot ?? [] as $subject) {
+            foreach ($subject['components'] ?? [] as $part) {
+                if ((int) ($part['component_id'] ?? 0) === (int) $component->id) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
 
     public function isMidterm(): bool
     {

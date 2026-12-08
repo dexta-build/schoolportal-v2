@@ -13,6 +13,7 @@ use App\Models\StudentProfile;
 use App\Models\StudentSubjectScore;
 use App\Models\StudentTermReport;
 use App\Models\Term;
+use App\Services\PublicationCorrectionService;
 use App\Services\ScoreAggregationService;
 use App\Services\ScoreCorrectionService;
 use Illuminate\Support\Facades\DB;
@@ -262,7 +263,7 @@ class Gradebook extends Component
         $this->staleReportCount = StudentTermReport::withoutGlobalScopes()
             ->where('school_id', $schoolId)
             ->where('class_id', $this->classId)
-            ->where('needs_regeneration', true)
+            ->where('status', '!=', 'published')->where('needs_regeneration', true)
             ->where(fn ($q) => $q->where('term_id', $this->termId)
                 ->orWhere(fn ($session) => $session->where('report_type', 'session')
                     ->where('session_id', Term::withoutGlobalScopes()->whereKey($this->termId)->value('session_id'))))
@@ -472,6 +473,13 @@ class Gradebook extends Component
             return;
         }
 
+        $revision = app(PublicationCorrectionService::class)->previewAmendment($amendment, auth()->user());
+        if ($revision) {
+            $this->redirectRoute('admin.corrections.show', $revision);
+
+            return;
+        }
+
         app(ScoreCorrectionService::class)->approve($amendment, auth()->user());
         $this->successMessage = __('Correction applied. Report cards for this class are marked out of date.');
         $this->loadGrid();
@@ -547,7 +555,7 @@ class Gradebook extends Component
         $stale = StudentTermReport::withoutGlobalScopes()
             ->where('school_id', $school->id)
             ->where('class_id', $this->classId)
-            ->where('needs_regeneration', true)
+            ->where('status', '!=', 'published')->where('needs_regeneration', true)
             ->where(fn ($q) => $q->where('term_id', $term->id)
                 ->orWhere(fn ($session) => $session->where('report_type', 'session')->where('session_id', $term->session_id)))
             ->get(['report_type'])
@@ -568,7 +576,7 @@ class Gradebook extends Component
             $count += $service->generateClassSessionReports($this->classId, $term->session_id, $school->id);
         }
 
-        $this->successMessage = trans_choice(':count report card updated. Published ones keep their status, and students and parents are told when theirs changed.|:count report cards updated. Published ones keep their status, and students and parents are told when theirs changed.', $count, ['count' => $count]);
+        $this->successMessage = trans_choice(':count unpublished report card updated.|:count unpublished report cards updated.', $count, ['count' => $count]);
         $this->loadGrid();
     }
 

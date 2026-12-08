@@ -379,7 +379,7 @@ class ScoreController extends Controller
      */
     public function showReport(StudentTermReport $report)
     {
-        $report->load(['student', 'class', 'session', 'term', 'teacher', 'approvedByUser']);
+        $report->load(['student', 'class', 'session', 'term', 'teacher', 'approvedByUser', 'revisions:id,student_term_report_id,correction_id,revision_number,revised_by,created_at', 'revisions.revisedByUser:id,name']);
         $school = auth()->user()->school;
 
         $config = $school->reportCardConfig;
@@ -397,18 +397,20 @@ class ScoreController extends Controller
     {
         $request->validate([
             'principal_comment' => 'nullable|string|max:1000',
+            'extra_comment' => 'nullable|string|max:1000',
         ]);
 
         if ($report->status !== 'pending_approval') {
             return redirect()->back()->with('error', 'Report is not pending approval.');
         }
 
-        $report->update([
+        $report->updateInWorkflow([
             'principal_comment' => $request->principal_comment,
+            'extra_comment' => $request->extra_comment,
             'status' => 'approved',
             'approved_by' => auth()->id(),
             'approved_at' => now(),
-        ]);
+        ], ['pending_approval']);
 
         return redirect()->back()->with('success', 'Report approved successfully.');
     }
@@ -422,6 +424,7 @@ class ScoreController extends Controller
             'class_id' => 'required|exists:classes,id',
             'term_id' => 'required|exists:terms,id',
             'principal_comment' => 'nullable|string|max:1000',
+            'extra_comment' => 'nullable|string|max:1000',
         ]);
 
         $count = StudentTermReport::where('class_id', $request->class_id)
@@ -429,6 +432,7 @@ class ScoreController extends Controller
             ->where('status', 'pending_approval')
             ->update([
                 'principal_comment' => $request->principal_comment,
+                'extra_comment' => $request->extra_comment,
                 'status' => 'approved',
                 'approved_by' => auth()->id(),
                 'approved_at' => now(),
@@ -447,26 +451,18 @@ class ScoreController extends Controller
             'term_id' => 'required|exists:terms,id',
         ]);
 
-        $reports = StudentTermReport::where('class_id', $request->class_id)
-            ->where('term_id', $request->term_id)
-            ->where('status', 'approved')
-            ->get();
-
-        $count = $reports->count();
-
-        if ($count > 0) {
-            // Notify students and parents
-            $notificationService = app(NotificationService::class);
+        $count = DB::transaction(function () use ($request) {
+            SchoolClass::whereKey($request->class_id)->lockForUpdate()->firstOrFail();
+            $reports = StudentTermReport::where('class_id', $request->class_id)
+                ->where('term_id', $request->term_id)->where('status', 'approved')->lockForUpdate()->get();
             foreach ($reports as $report) {
                 $this->scoreService->finalizeReportGradeSnapshot($report);
-                $report->update([
-                    'status' => 'published',
-                    'published_at' => now(),
-                ]);
-
-                $notificationService->notifyReportCardPublished($report);
+                $report->update(['status' => 'published', 'published_at' => now()]);
+                app(NotificationService::class)->notifyReportCardPublished($report);
             }
-        }
+
+            return $reports->count();
+        });
 
         return redirect()->back()->with('success', "{$count} report cards published and now visible to students and parents.");
     }
@@ -509,14 +505,14 @@ class ScoreController extends Controller
             'teacher_comment' => 'nullable|string|max:1000',
         ]);
 
-        $report->update([
+        $report->updateInWorkflow([
             'attendance_present' => $request->input('attendance_present'),
             'attendance_absent' => $request->input('attendance_absent'),
             'attendance_total' => $request->input('attendance_total'),
             'psychomotor_ratings' => $request->input('psychomotor'),
             'affective_ratings' => $request->input('affective'),
             'teacher_comment' => $request->input('teacher_comment'),
-        ]);
+        ], ['draft', 'pending_approval']);
 
         return redirect()->back()->with('success', 'Report data saved successfully.');
     }
@@ -598,14 +594,14 @@ class ScoreController extends Controller
                 $affective = array_map(fn ($v) => $v !== null && $v !== '' ? min((int) $v, $maxRating) : null, $affective);
             }
 
-            $report->update([
+            $report->updateInWorkflow([
                 'attendance_present' => isset($data['attendance_present']) && $data['attendance_present'] !== '' ? (int) $data['attendance_present'] : null,
                 'attendance_absent' => isset($data['attendance_absent']) && $data['attendance_absent'] !== '' ? (int) $data['attendance_absent'] : null,
                 'attendance_total' => isset($data['attendance_total']) && $data['attendance_total'] !== '' ? (int) $data['attendance_total'] : null,
                 'psychomotor_ratings' => $psychomotor,
                 'affective_ratings' => $affective,
                 'teacher_comment' => $data['teacher_comment'] ?? null,
-            ]);
+            ], ['draft', 'pending_approval']);
             $count++;
         }
 
@@ -785,6 +781,7 @@ class ScoreController extends Controller
         $headers[] = 'Average (%)';
         $headers[] = 'Teacher Comment';
         $headers[] = 'Principal Comment';
+        $headers[] = 'Extra Comment';
         $headers[] = 'Status';
 
         $rows = [];
@@ -821,6 +818,7 @@ class ScoreController extends Controller
             $row[] = $report->average_weighted_score ? number_format((float) $report->average_weighted_score, 1) : '';
             $row[] = $report->teacher_comment ?? '';
             $row[] = $report->principal_comment ?? '';
+            $row[] = $report->extra_comment ?? '';
             $row[] = $report->status;
 
             $rows[] = $row;

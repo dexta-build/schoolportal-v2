@@ -484,6 +484,21 @@ class AdminGradingTest extends TestCase
         $this->assertTrue($config->show_term_breakdown_in_session);
     }
 
+    public function test_report_card_title_accepts_up_to_255_characters(): void
+    {
+        $title = str_repeat('A', 255);
+        $settings = ['enabled_report_types' => ['full_term']];
+
+        $this->actingAs($this->admin)
+            ->put(route('admin.grading.report-card.update'), $settings + ['principal_title' => $title])
+            ->assertSessionHasNoErrors();
+
+        $this->put(route('admin.grading.report-card.update'), $settings + ['principal_title' => $title.'A'])
+            ->assertSessionHasErrors('principal_title');
+
+        $this->assertDatabaseHas('report_card_config', ['school_id' => $this->school->id, 'principal_title' => $title]);
+    }
+
     public function test_admin_can_save_weighted_session_method(): void
     {
         $this->actingAs($this->admin)

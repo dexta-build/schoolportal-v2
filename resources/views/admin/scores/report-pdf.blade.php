@@ -118,6 +118,7 @@
                 <p>{{ $school->phone ?? '' }} {{ $school->email ? '| ' . $school->email : '' }}</p>
             @endif
             <div class="report-title">{{ $reportTitle }}</div>
+            @include('partials.report-revision-date')
         </div>
 
         {{-- Student Information --}}
@@ -220,7 +221,7 @@
                     'weighted_average' => 'Weighted average of term scores',
                     'best_two_of_three' => 'Best two of three term scores',
                 ];
-                $sessionMethod = $config?->session_calculation_method ?? 'average_of_terms';
+                $sessionMethod = $report->session_calculation_snapshot['method'] ?? $config?->session_calculation_method ?? 'average_of_terms';
             @endphp
             <div class="session-note">
                 <strong>Calculation Method:</strong> {{ $methodLabels[$sessionMethod] ?? $sessionMethod }}
@@ -295,6 +296,8 @@
         @endif
 
         {{-- Psychomotor & Affective (not shown on session reports — data not stored) --}}
+        @include('partials.report-attendance')
+
         @if (!$isSession && isset($config) && $config && (($config->psychomotor_traits ?? []) || ($config->affective_traits ?? [])))
             <div class="traits-section">
                 @if (!empty($config->psychomotor_traits))
@@ -332,7 +335,18 @@
                 <div class="comment-box">
                     <div class="comment-label">{{ $config?->principal_title ?? 'Principal' }}'s Comment</div>
                     <div class="comment-text">{{ $report->principal_comment ?? '—' }}</div>
+                    @if (filled($report->extra_comment))
+                        <div class="comment-label" style="margin-top: 6px;">{{ __('Extra Comment') }}</div>
+                        <div class="comment-text" style="white-space: pre-line;">{{ $report->extra_comment }}</div>
+                    @endif
                 </div>
+            </div>
+        @endif
+
+        @if ($isSession && filled($report->extra_comment))
+            <div class="comment-box">
+                <div class="comment-label">{{ __('Extra Comment') }}</div>
+                <div class="comment-text" style="white-space: pre-line;">{{ $report->extra_comment }}</div>
             </div>
         @endif
 

@@ -1,5 +1,6 @@
 <x-layouts::app :title="__('Report Card — :name', ['name' => $report->student->name ?? 'Student'])">
     <div class="space-y-6">
+        @include('partials.report-revision-date')
         <div class="flex items-center justify-between">
             <div>
                 <h1 class="text-2xl font-bold text-zinc-900 dark:text-white">{{ __('Student Report Card') }}</h1>
@@ -127,6 +128,7 @@
                 </div>
             @endif
 
+            @include('partials.report-attendance')
             {{-- Grading Key --}}
             @if ($gradingItems->isNotEmpty())
                 <div class="px-6 py-3 border-t border-zinc-200 dark:border-zinc-700 bg-zinc-50/50 dark:bg-zinc-800/30">
@@ -147,10 +149,11 @@
                 </div>
                 @if ($report->principal_comment)
                     <div>
-                        <span class="text-xs font-semibold uppercase text-zinc-500">{{ __("Principal's Comment") }}</span>
+                        <span class="text-xs font-semibold uppercase text-zinc-500">{{ __(":title's Comment", ['title' => $config?->principal_title ?? __('Principal')]) }}</span>
                         <p class="mt-1 text-sm text-zinc-700 dark:text-zinc-300 italic">{{ $report->principal_comment }}</p>
                     </div>
                 @endif
+                @include('partials.report-extra-comment')
             </div>
 
             {{-- Principal Signature & School Stamp --}}

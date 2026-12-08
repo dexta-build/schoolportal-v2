@@ -298,11 +298,11 @@ class ScoreController extends Controller
             return redirect()->back()->with('error', 'Report has already been submitted.');
         }
 
-        $report->update([
+        $report->updateInWorkflow([
             'teacher_comment' => $request->teacher_comment,
             'teacher_id' => $teacher->id,
             'status' => 'pending_approval',
-        ]);
+        ], ['draft']);
 
         // Create TeacherAction and notify admins
         $action = TeacherAction::create([
@@ -343,11 +343,11 @@ class ScoreController extends Controller
         foreach ($reports as $report) {
             $comment = $request->comments[$report->student_id] ?? null;
             if ($comment) {
-                $report->update([
+                $report->updateInWorkflow([
                     'teacher_comment' => $comment,
                     'teacher_id' => $teacher->id,
                     'status' => 'pending_approval',
-                ]);
+                ], ['draft']);
 
                 // Create TeacherAction for each submitted report
                 TeacherAction::create([
@@ -424,14 +424,14 @@ class ScoreController extends Controller
             'teacher_comment' => 'nullable|string|max:1000',
         ]);
 
-        $report->update([
+        $report->updateInWorkflow([
             'attendance_present' => $request->input('attendance_present'),
             'attendance_absent' => $request->input('attendance_absent'),
             'attendance_total' => $request->input('attendance_total'),
             'psychomotor_ratings' => $request->input('psychomotor'),
             'affective_ratings' => $request->input('affective'),
             'teacher_comment' => $request->input('teacher_comment'),
-        ]);
+        ], ['draft', 'pending_approval']);
 
         return redirect()->back()->with('success', 'Report data saved successfully.');
     }
@@ -522,14 +522,14 @@ class ScoreController extends Controller
                 $affective = array_map(fn ($v) => $v !== null && $v !== '' ? min((int) $v, $maxRating) : null, $affective);
             }
 
-            $report->update([
+            $report->updateInWorkflow([
                 'attendance_present' => isset($data['attendance_present']) && $data['attendance_present'] !== '' ? (int) $data['attendance_present'] : null,
                 'attendance_absent' => isset($data['attendance_absent']) && $data['attendance_absent'] !== '' ? (int) $data['attendance_absent'] : null,
                 'attendance_total' => isset($data['attendance_total']) && $data['attendance_total'] !== '' ? (int) $data['attendance_total'] : null,
                 'psychomotor_ratings' => $psychomotor,
                 'affective_ratings' => $affective,
                 'teacher_comment' => $data['teacher_comment'] ?? null,
-            ]);
+            ], ['draft', 'pending_approval']);
             $count++;
         }
 

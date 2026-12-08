@@ -11,6 +11,7 @@ use App\Models\StudentProfile;
 use App\Models\Term;
 use App\Models\User;
 use App\Services\FileUploadService;
+use App\Services\NotificationService;
 use App\Services\TempUploadService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -133,52 +134,54 @@ class BulkResultController extends Controller
             ]);
         }
 
-        DB::transaction(function () use ($request, &$imported, $school, $uploadService, $tempUploads) {
-            foreach ($request->input('imports') as $item) {
-                // The path comes back from the browser — only accept this school's own preview files
-                $fullPath = $tempUploads->resolve($item['temp_path'], TempUploadService::TYPE_BULK_RESULTS, $school->id);
+        $newFiles = [];
+        try {
+            DB::transaction(function () use ($request, &$imported, $school, $uploadService, $tempUploads, &$newFiles) {
+                foreach ($request->input('imports') as $item) {
+                    // The path comes back from the browser — only accept this school's own preview files
+                    $fullPath = $tempUploads->resolve($item['temp_path'], TempUploadService::TYPE_BULK_RESULTS, $school->id);
 
-                if ($fullPath === null) {
-                    continue;
+                    if ($fullPath === null) {
+                        continue;
+                    }
+
+                    $exists = Result::where('student_id', $item['student_id'])
+                        ->where('session_id', $request->input('session_id'))
+                        ->where('term_id', $request->input('term_id'))->exists();
+                    if ($exists) {
+                        continue;
+                    }
+                    $upload = $uploadService->uploadResultFromPath($fullPath, $school->id);
+                    $newFiles[] = $upload['public_id'];
+
+                    Result::releaseDeletedSlot((int) $item['student_id'], (int) $request->input('session_id'), (int) $request->input('term_id'));
+
+                    $result = Result::create(
+                        [
+                            'student_id' => $item['student_id'],
+                            'session_id' => $request->input('session_id'),
+                            'term_id' => $request->input('term_id'),
+                            'class_id' => $request->input('class_id'),
+                            'file_url' => $upload['url'],
+                            'file_public_id' => $upload['public_id'],
+                            'uploaded_by' => auth()->id(),
+                            'approved_by' => auth()->id(),
+                            'approved_at' => now(),
+                            'status' => 'approved',
+                        ],
+                    );
+
+                    DB::afterCommit(fn () => @unlink($fullPath));
+                    app(NotificationService::class)->notifyResultUploaded($result);
+                    $imported++;
                 }
-
-                // Upload to Cloudinary
-                $upload = $uploadService->uploadResultFromPath($fullPath, $school->id);
-
-                // Delete old Cloudinary file if replacing an existing result
-                $existing = Result::where('student_id', $item['student_id'])
-                    ->where('session_id', $request->input('session_id'))
-                    ->where('term_id', $request->input('term_id'))
-                    ->first();
-
-                if ($existing?->file_public_id) {
-                    $uploadService->deleteAnyType($existing->file_public_id);
-                }
-
-                Result::releaseDeletedSlot((int) $item['student_id'], (int) $request->input('session_id'), (int) $request->input('term_id'));
-
-                Result::updateOrCreate(
-                    [
-                        'student_id' => $item['student_id'],
-                        'session_id' => $request->input('session_id'),
-                        'term_id' => $request->input('term_id'),
-                    ],
-                    [
-                        'class_id' => $request->input('class_id'),
-                        'file_url' => $upload['url'],
-                        'file_public_id' => $upload['public_id'],
-                        'uploaded_by' => auth()->id(),
-                        'approved_by' => auth()->id(),
-                        'approved_at' => now(),
-                        'status' => 'approved',
-                    ],
-                );
-
-                // Clean up temp file
-                @unlink($fullPath);
-                $imported++;
+            });
+        } catch (\Throwable $e) {
+            foreach ($newFiles as $id) {
+                $uploadService->deleteRaw($id);
             }
-        });
+            throw $e;
+        }
 
         return redirect()->route('admin.results.index')
             ->with('success', __(':count results uploaded successfully.', ['count' => $imported]));

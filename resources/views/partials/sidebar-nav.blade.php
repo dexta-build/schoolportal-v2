@@ -103,7 +103,10 @@
         </flux:sidebar.item>
     </flux:sidebar.group>
 
-    <flux:sidebar.group expandable :heading="__('Scores & Reports')" icon="document-chart-bar" :expanded="request()->routeIs('admin.grading.*', 'admin.scores.*', 'admin.results.*', 'admin.end-of-term')" class="grid">
+    <flux:sidebar.group expandable :heading="__('Scores & Reports')" icon="document-chart-bar" :expanded="request()->routeIs('admin.corrections.*', 'admin.grading.*', 'admin.scores.*', 'admin.results.*', 'admin.end-of-term')" class="grid">
+        <flux:sidebar.item icon="document-check" :href="route('admin.corrections.index')" :current="request()->routeIs('admin.corrections.*')" wire:navigate>
+            {{ __('Publication corrections') }}
+        </flux:sidebar.item>
         <flux:sidebar.item icon="chart-bar" :href="route('admin.grading.index')" :current="request()->routeIs('admin.grading.*')" wire:navigate>
             {{ __('Grading & Score Setup') }}
         </flux:sidebar.item>

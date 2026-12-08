@@ -35,7 +35,7 @@ class NotificationService
     /**
      * Notify student (and their parents) when a result is uploaded.
      */
-    public function notifyResultUploaded(Result $result): void
+    public function notifyResultUploaded(Result $result, bool $revised = false): void
     {
         $result->loadMissing(['student', 'session:id,name', 'term:id,name']);
 
@@ -52,6 +52,8 @@ class NotificationService
                 termName: $result->term?->name ?? '',
                 resultId: $result->id,
                 recipientRole: 'student',
+                revised: $revised,
+                studentId: $student->id,
             ));
         }
 
@@ -64,6 +66,8 @@ class NotificationService
                 termName: $result->term?->name ?? '',
                 resultId: $result->id,
                 recipientRole: 'parent',
+                revised: $revised,
+                studentId: $student->id,
             ));
         }
     }
@@ -314,7 +318,7 @@ class NotificationService
         ];
 
         if ($student->is_active) {
-            $student->notify(new ReportCardRevisedNotification(...$details, recipientRole: 'student'));
+            $student->notify(new ReportCardRevisedNotification(...$details, recipientRole: 'student', studentId: $student->id));
         }
 
         $parents = User::withoutGlobalScopes()
@@ -325,7 +329,7 @@ class NotificationService
             ->get();
 
         foreach ($parents as $parent) {
-            $parent->notify(new ReportCardRevisedNotification(...$details, recipientRole: 'parent'));
+            $parent->notify(new ReportCardRevisedNotification(...$details, recipientRole: 'parent', studentId: $student->id));
         }
     }
 

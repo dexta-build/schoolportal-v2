@@ -122,6 +122,15 @@ class ReportPdfTemplateTest extends TestCase
 
     // ── Full-Term PDF ──
 
+    public function test_extra_comment_is_optional_and_escaped_on_the_pdf(): void
+    {
+        $report = $this->createTermReport('full_term');
+        $this->assertStringNotContainsString('Extra Comment', $this->renderPdfView($report));
+        $report->update(['principal_comment' => 'Good progress.', 'extra_comment' => 'Read <chapter 2>.']);
+        $html = $this->renderPdfView($report);
+        $this->assertMatchesRegularExpression('/Good progress\..*Extra Comment.*Read &lt;chapter 2&gt;\./s', $html);
+    }
+
     public function test_full_term_pdf_contains_correct_title(): void
     {
         $report = $this->createTermReport('full_term');

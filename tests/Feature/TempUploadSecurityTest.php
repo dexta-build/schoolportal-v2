@@ -82,6 +82,7 @@ class TempUploadSecurityTest extends TestCase
         $this->confirmBulkResult($tempPath)->assertRedirect(route('admin.results.index'));
 
         $this->assertSame(1, Result::where('student_id', $this->student->id)->count());
+        $this->assertSame('result', $this->student->unreadNotifications()->sole()->data['type_label']);
         Storage::disk('local')->assertMissing($tempPath);
     }
 
@@ -174,6 +175,22 @@ class TempUploadSecurityTest extends TestCase
         $this->assertFalse($service->belongsTo("imports/school_{$id}/{$uuid}/john.pdf", $type, $id));
         $this->assertFalse($service->belongsTo('bulk-results/john.pdf', $type, $id));
         $this->assertFalse($service->belongsTo("/bulk-results/school_{$id}/{$uuid}/john.pdf", $type, $id));
+    }
+
+    public function test_bulk_confirmation_cannot_replace_a_result_issued_after_preview(): void
+    {
+        $temp = $this->previewBulkResult(UploadedFile::fake()->createWithContent('john.pdf', '%PDF replacement'));
+        $result = Result::create([
+            'school_id' => $this->school->id, 'student_id' => $this->student->id, 'class_id' => $this->class->id,
+            'session_id' => $this->session->id, 'term_id' => $this->term->id, 'uploaded_by' => $this->admin->id,
+            'status' => 'approved', 'file_url' => 'https://example.test/issued.pdf', 'file_public_id' => 'issued.pdf',
+        ]);
+        $upload = $this->mock(FileUploadService::class);
+        $upload->shouldNotReceive('uploadResultFromPath');
+        $upload->shouldNotReceive('deleteAnyType');
+
+        $this->confirmBulkResult($temp)->assertRedirect(route('admin.results.index'));
+        $this->assertSame('issued.pdf', $result->fresh()->file_public_id);
     }
 
     private function previewBulkResult(UploadedFile $file): string

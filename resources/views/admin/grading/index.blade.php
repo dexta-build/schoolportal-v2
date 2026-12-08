@@ -426,7 +426,7 @@
                             <flux:switch name="require_class_teacher_comment" :label="__('Require Class Teacher Comment')" :checked="$reportCardConfig->require_class_teacher_comment" value="1" />
                             <flux:switch name="require_principal_comment" :label="__('Require Principal Comment')" :checked="$reportCardConfig->require_principal_comment" value="1" />
                         </div>
-                        <flux:input name="principal_title" :label="__('Principal Title')" :value="old('principal_title', $reportCardConfig->principal_title)" placeholder="e.g. Head Teacher, Principal" />
+                        <flux:input name="principal_title" maxlength="255" :label="__('Principal Title')" :value="old('principal_title', $reportCardConfig->principal_title)" placeholder="e.g. Head Teacher, Principal" />
                     </div>
 
                     {{-- Principal Signature & School Stamp --}}

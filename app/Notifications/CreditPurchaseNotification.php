@@ -4,10 +4,20 @@ declare(strict_types=1);
 
 namespace App\Notifications;
 
+use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
 
-class CreditPurchaseNotification extends DatabaseNotification
+class CreditPurchaseNotification extends DatabaseNotification implements ShouldQueue
 {
+    use Queueable;
+
+    /** Store the bell entry immediately while mail uses the configured queue. */
+    public function viaConnections(): array
+    {
+        return ['database' => 'sync'];
+    }
+
     public function __construct(
         private readonly string $schoolName,
         private readonly int $credits,

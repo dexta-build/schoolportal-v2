@@ -41,6 +41,7 @@
 @endpush
 
     <div class="space-y-6">
+        @include('partials.report-revision-date')
         {{-- Breadcrumb --}}
         <div class="flex items-center gap-2 flex-wrap">
             <flux:link href="{{ route('parent.dashboard') }}" wire:navigate class="text-sm text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-300">
@@ -180,6 +181,7 @@
                 </div>
             @endif
 
+            @include('partials.report-attendance')
             {{-- Grading Key --}}
             @php $gradingItems = $report->resolvedGradingItems($gradingScale); @endphp
             @if ($gradingItems->isNotEmpty())
@@ -234,9 +236,10 @@
                     <p class="mt-1 text-sm text-zinc-700 dark:text-zinc-300 italic">{{ $report->teacher_comment ?? __('No comment.') }}</p>
                 </div>
                 <div>
-                    <span class="text-xs font-semibold uppercase text-zinc-500">{{ __("Principal's Comment") }}</span>
+                    <span class="text-xs font-semibold uppercase text-zinc-500">{{ __(":title's Comment", ['title' => $config?->principal_title ?? __('Principal')]) }}</span>
                     <p class="mt-1 text-sm text-zinc-700 dark:text-zinc-300 italic">{{ $report->principal_comment ?? __('No comment.') }}</p>
                 </div>
+                @include('partials.report-extra-comment')
             </div>
 
             {{-- Principal Signature & School Stamp --}}
