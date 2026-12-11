@@ -10,6 +10,7 @@ use App\Models\StudentTermReport;
 use App\Models\Term;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use PHPUnit\Framework\Attributes\WithEnvironmentVariable;
 use Tests\Concerns\WithSchoolContext;
 use Tests\TestCase;
 
@@ -198,6 +199,18 @@ class ReportExportTest extends TestCase
         $disposition = $response->headers->get('content-disposition');
         $this->assertNotNull($disposition);
         $this->assertStringContainsString('.pdf', $disposition);
+    }
+
+    #[WithEnvironmentVariable('DOMPDF_PUBLIC_PATH', __DIR__)]
+    public function test_student_can_download_a_published_pdf_with_a_separate_document_root(): void
+    {
+        $this->assertSame(realpath(__DIR__), app('dompdf')->getBasePath());
+
+        $report = $this->createReport();
+        $response = $this->actingAs($this->student)->get(route('student.report-cards.download', $report));
+
+        $response->assertOk()->assertDownload()->assertHeader('Content-Type', 'application/pdf');
+        $this->assertStringStartsWith('%PDF-', $response->getContent());
     }
 
     public function test_other_teacher_cannot_download_report(): void
